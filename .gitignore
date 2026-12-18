@@ -1,0 +1,36 @@
+# Gradle & Android
+.gradle/
+.kotlin/
+build/
+app/build/
+.build-outputs/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+debug.keystore
+release.keystore
+*-debug.log
+
+# Web build output
+dist-web/
+node_modules/
+
+# iOS generated files
+ios/Resources/
+ios/BlockBlazer.xcodeproj/
+ios/build/
+
+# Windows build outputs
+windows/BlockBlazer.Win/bin/
+windows/BlockBlazer.Win/obj/
+windows/publish/
+windows/out/
+windows/*.zip
+
+# IDE & OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

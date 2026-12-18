@@ -1,0 +1,369 @@
+name: Multi-Platform CI/CD
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-web:
+    name: Build Web (PWA)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Pre-build validation & Build Web PWA
+        id: web-build
+        env:
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          if [ -f package.json ]; then
+            if [ ! -f package-lock.json ]; then
+              echo "::error::package.json ditemukan tanpa package-lock.json. Jalankan npm install lalu commit package-lock.json."
+              exit 1
+            fi
+            npm ci
+            npm run lint --if-present
+            npm run typecheck --if-present
+            VITE_BASE_PATH="/${REPO_NAME}/" npm run build
+            OUT_DIR=$( [ -d dist ] && echo "dist" || echo "build" )
+          else
+            test -f app/src/main/assets/Block_Blazer_2D_v7.html
+            test -f web/build-web.mjs
+            test -f web/manifest.webmanifest
+            test -f web/sw.js
+            node web/build-web.mjs
+            OUT_DIR="dist-web"
+          fi
+
+          test -f "${OUT_DIR}/index.html"
+          test -f "${OUT_DIR}/manifest.webmanifest"
+          node -e "JSON.parse(require('fs').readFileSync('${OUT_DIR}/manifest.webmanifest','utf8'))"
+          node --check "${OUT_DIR}/sw.js"
+          echo "out_dir=${OUT_DIR}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Web PWA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-pwa-dist
+          path: ${{ steps.web-build.outputs.out_dir }}
+          if-no-files-found: error
+          retention-days: 14
+
+  deploy-pages:
+    name: Deploy to GitHub Pages
+    runs-on: ubuntu-latest
+    needs: build-web
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download Web PWA Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: web-pwa-dist
+          path: dist-web
+
+      - name: Ensure .nojekyll for static assets
+        run: touch dist-web/.nojekyll
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-web
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  build-android:
+    name: Build Android (APK & AAB)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Pre-build validation & Keystore setup
+        run: |
+          test -f gradle/libs.versions.toml
+          test -f app/build.gradle.kts
+          test -f app/src/main/assets/Block_Blazer_2D_v7.html
+
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v -keystore debug.keystore \
+                -storepass android -alias androiddebugkey -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+          fi
+
+      - name: Setup Gradle & Cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ hashFiles('gradle/wrapper/gradle-wrapper.jar') == '' && '9.3.1' || '' }}
+
+      - name: Build Debug APK, Release APK & Release AAB
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          GRADLE_CMD="./gradlew"
+          if [ ! -f gradlew ] || [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            GRADLE_CMD="gradle"
+          fi
+
+          SIGN_ARGS=""
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/release.keystore"
+            SIGN_ARGS="-Pandroid.injected.signing.store.file=${RUNNER_TEMP}/release.keystore \
+              -Pandroid.injected.signing.store.password=${ANDROID_KEYSTORE_PASSWORD} \
+              -Pandroid.injected.signing.key.alias=${ANDROID_KEY_ALIAS} \
+              -Pandroid.injected.signing.key.password=${ANDROID_KEY_PASSWORD}"
+          fi
+
+          $GRADLE_CMD :app:compileDebugKotlin :app:assembleDebug :app:assembleRelease :app:bundleRelease --no-daemon --stacktrace $SIGN_ARGS
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Android AAB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-aab
+          path: app/build/outputs/bundle/**/*.aab
+          if-no-files-found: error
+          retention-days: 14
+
+  build-ios:
+    name: Build iOS (xcarchive & ipa)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Pre-build validation & Xcode info
+        run: |
+          xcodebuild -version
+          test -f app/src/main/assets/Block_Blazer_2D_v7.html
+          test -f ios/project.yml
+          test -f ios/BlockBlazer/BlockBlazerApp.swift
+          test -f ios/BlockBlazer/Info.plist
+
+      - name: Prepare iOS resources & generate Xcode project
+        run: |
+          mkdir -p ios/Resources
+          cp app/src/main/assets/Block_Blazer_2D_v7.html ios/Resources/Block_Blazer_2D_v7.html
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          cd ios
+          xcodegen generate
+
+      - name: Build iOS Archive (Signed if secrets provided, else Unsigned)
+        env:
+          APPLE_P12_BASE64: ${{ secrets.APPLE_P12_BASE64 }}
+          APPLE_P12_PASSWORD: ${{ secrets.APPLE_P12_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          mkdir -p ios/build
+
+          if [ -n "$APPLE_P12_BASE64" ] && [ -n "$APPLE_PROVISIONING_PROFILE_BASE64" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            echo "Building signed iOS archive..."
+            KEYCHAIN_PATH="${RUNNER_TEMP}/build.keychain-db"
+            KEYCHAIN_PASS="ci-temp-pass"
+            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            echo "$APPLE_P12_BASE64" | base64 --decode > "${RUNNER_TEMP}/cert.p12"
+            security import "${RUNNER_TEMP}/cert.p12" -P "$APPLE_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH"
+
+            mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+            echo "$APPLE_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$HOME/Library/MobileDevice/Provisioning Profiles/ci.mobileprovision"
+
+            xcodebuild archive \
+              -project ios/BlockBlazer.xcodeproj \
+              -scheme BlockBlazer \
+              -configuration Release \
+              -destination "generic/platform=iOS" \
+              -archivePath ios/build/BlockBlazer.xcarchive \
+              DEVELOPMENT_TEAM="$APPLE_TEAM_ID"
+
+            cat > ios/build/ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+          </dict></plist>
+          EOF
+
+            xcodebuild -exportArchive \
+              -archivePath ios/build/BlockBlazer.xcarchive \
+              -exportOptionsPlist ios/build/ExportOptions.plist \
+              -exportPath ios/build/ipa
+          else
+            echo "Signing secrets not set; building unsigned iOS archive & IPA artifact..."
+            xcodebuild archive \
+              -project ios/BlockBlazer.xcodeproj \
+              -scheme BlockBlazer \
+              -configuration Release \
+              -destination "generic/platform=iOS" \
+              -archivePath ios/build/BlockBlazer.xcarchive \
+              CODE_SIGN_IDENTITY="" \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGNING_ALLOWED=NO
+
+            mkdir -p ios/build/ipa/Payload
+            cp -R ios/build/BlockBlazer.xcarchive/Products/Applications/*.app ios/build/ipa/Payload/
+            (cd ios/build/ipa && zip -qry BlockBlazer-unsigned.ipa Payload)
+            rm -rf ios/build/ipa/Payload
+          fi
+
+      - name: Upload iOS xcarchive Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-xcarchive
+          path: ios/build/BlockBlazer.xcarchive
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: ios/build/ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+  build-windows:
+    name: Build Windows (Portable & Installer)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build bundled web assets for Windows
+        shell: pwsh
+        run: |
+          if (Test-Path package.json) {
+            if (-not (Test-Path package-lock.json)) {
+              throw "package.json ditemukan tanpa package-lock.json"
+            }
+            npm ci
+            npm run build
+            if (Test-Path dist) { Copy-Item -Recurse -Force dist dist-web }
+            elseif (Test-Path build) { Copy-Item -Recurse -Force build dist-web }
+          } else {
+            node web/build-web.mjs
+          }
+          if (-not (Test-Path dist-web/index.html)) {
+            throw "dist-web/index.html tidak ditemukan"
+          }
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('windows/BlockBlazer.Win/BlockBlazer.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Publish Portable Windows App (x64)
+        shell: pwsh
+        run: |
+          dotnet publish windows/BlockBlazer.Win/BlockBlazer.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -o windows/publish
+          Compress-Archive -Path windows/publish/* -DestinationPath windows/BlockBlazer-portable-win-x64.zip -Force
+
+      - name: Build Windows Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc windows/installer.iss
+
+      - name: Upload Windows Portable Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable
+          path: windows/BlockBlazer-portable-win-x64.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: windows/out/*.exe
+          if-no-files-found: error
+          retention-days: 14

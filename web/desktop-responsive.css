@@ -1,0 +1,82 @@
+/* Windows & Desktop responsive enhancements while preserving Liquid Glass */
+@media (pointer: fine) {
+  .btn, .ib, .chip, .play, .gear, .mode, .tt, .sq {
+    cursor: pointer;
+  }
+  input[type="range"] {
+    cursor: ew-resize;
+  }
+  #dui {
+    cursor: text;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .btn:focus-visible,
+  .play:focus-visible,
+  .mode:focus-visible,
+  .chip:focus-visible,
+  .gear:focus-visible,
+  .ib:focus-visible,
+  .tt:focus-visible,
+  #dui:focus-visible {
+    outline: 2.5px solid var(--gold, #ffd23f);
+    outline-offset: 2px;
+  }
+}
+
+@media (min-width: 768px) {
+  #menu > :not(.gear) {
+    width: min(90vw, 420px);
+  }
+  #menu .gear {
+    top: max(16px, env(safe-area-inset-top, 16px));
+    right: max(20px, env(safe-area-inset-right, 20px));
+    width: 50px;
+    height: 50px;
+  }
+  #hud {
+    left: 50%;
+    right: auto;
+    width: min(96vw, 720px);
+    transform: translateX(-50%);
+    border-radius: 0 0 18px 18px;
+  }
+  #tm {
+    left: 50%;
+    right: auto;
+    width: min(92vw, 680px);
+    transform: translateX(-50%);
+  }
+  .card {
+    max-width: 500px;
+    font-size: 15.5px;
+    padding: 20px;
+  }
+  .tg {
+    width: min(90vw, 480px);
+    gap: 12px;
+  }
+  #chb {
+    --cb: max(280px, min(86vw, calc(100dvh - 280px), 540px));
+  }
+  #toast {
+    font-size: 15px;
+    padding: 10px 20px;
+  }
+}
+
+@media (min-width: 1200px) and (min-height: 780px) {
+  #menu {
+    gap: 12px;
+  }
+  .logo3 b {
+    font-size: 62px;
+  }
+  #menu .play {
+    height: 82px;
+    font-size: 32px;
+  }
+  #chb {
+    --cb: min(80vw, calc(100dvh - 270px), 560px);
+  }
+}

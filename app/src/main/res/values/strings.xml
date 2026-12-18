@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Block Blazer</string>
+    <string name="share_chooser_title">Bagikan Skor Block Blazer</string>
+    <string name="image_saved">Gambar disimpan ke Galeri</string>
+    <string name="image_save_failed">Gagal menyimpan gambar</string>
+    <string name="text_copied">Teks disalin</string>
+    <string name="press_back_again">Tekan kembali sekali lagi untuk keluar</string>
+</resources>

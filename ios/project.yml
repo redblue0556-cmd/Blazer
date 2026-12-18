@@ -1,0 +1,28 @@
+name: BlockBlazer
+options:
+  bundleIdPrefix: com.aistudio.blockblazer
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    ENABLE_BITCODE: NO
+    ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+targets:
+  BlockBlazer:
+    type: application
+    platform: iOS
+    sources:
+      - path: BlockBlazer
+      - path: Resources
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.aistudio.blockblazer.qmzkwx
+        INFOPLIST_FILE: BlockBlazer/Info.plist
+        PRODUCT_NAME: "Block Blazer"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO

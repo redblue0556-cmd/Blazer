@@ -1,0 +1,8 @@
+{
+  "name": "Block Blazer",
+  "description": "Game puzzle blok 8x8 dengan mode klasik, tantangan waktu, tantangan harian, mabar 50 detik, dan catur 1 vs 1.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
