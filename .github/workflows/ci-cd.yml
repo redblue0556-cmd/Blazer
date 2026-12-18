@@ -24,10 +24,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: '22'
 
@@ -62,7 +62,7 @@ jobs:
           echo "out_dir=${OUT_DIR}" >> "$GITHUB_OUTPUT"
 
       - name: Upload Web PWA Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: web-pwa-dist
           path: ${{ steps.web-build.outputs.out_dir }}
@@ -82,48 +82,71 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Check if GitHub Pages is enabled
+        id: pages-check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "/repos/${{ github.repository }}/pages" >/dev/null 2>&1; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GitHub Pages belum diaktifkan di repository ini. Buka Settings > Pages > Source: GitHub Actions untuk mengaktifkan deploy otomatis."
+          fi
+
       - name: Download Web PWA Artifact
-        uses: actions/download-artifact@v4
+        if: steps.pages-check.outputs.enabled == 'true'
+        uses: actions/download-artifact@v6
         with:
           name: web-pwa-dist
           path: dist-web
 
       - name: Ensure .nojekyll for static assets
+        if: steps.pages-check.outputs.enabled == 'true'
         run: touch dist-web/.nojekyll
 
       - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+        if: steps.pages-check.outputs.enabled == 'true'
+        uses: actions/configure-pages@v6
 
       - name: Upload Pages Artifact
-        uses: actions/upload-pages-artifact@v3
+        if: steps.pages-check.outputs.enabled == 'true'
+        uses: actions/upload-pages-artifact@v4
         with:
           path: dist-web
 
       - name: Deploy to GitHub Pages
+        if: steps.pages-check.outputs.enabled == 'true'
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
   build-android:
     name: Build Android (APK & AAB)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: >
+            platform-tools
+            platforms;android-36
+            build-tools;36.0.0
 
       - name: Pre-build validation & Keystore setup
         run: |
           test -f gradle/libs.versions.toml
           test -f app/build.gradle.kts
           test -f app/src/main/assets/Block_Blazer_2D_v7.html
+          test -f gradle/wrapper/gradle-wrapper.properties
 
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
@@ -139,11 +162,19 @@ jobs:
           if [ -f gradlew ]; then
             chmod +x gradlew
           fi
+          if command -v sdkmanager >/dev/null 2>&1; then
+            yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          fi
 
-      - name: Setup Gradle & Cache
-        uses: gradle/actions/setup-gradle@v4
+      - name: Setup Gradle & Cache (Wrapper)
+        if: hashFiles('gradle/wrapper/gradle-wrapper.jar') != ''
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Setup Gradle & Cache (Fallback 9.3.1)
+        if: hashFiles('gradle/wrapper/gradle-wrapper.jar') == ''
+        uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: ${{ hashFiles('gradle/wrapper/gradle-wrapper.jar') == '' && '9.3.1' || '' }}
+          gradle-version: '9.3.1'
 
       - name: Build Debug APK, Release APK & Release AAB
         env:
@@ -157,19 +188,21 @@ jobs:
             GRADLE_CMD="gradle"
           fi
 
-          SIGN_ARGS=""
+          SIGN_ARGS=()
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/release.keystore"
-            SIGN_ARGS="-Pandroid.injected.signing.store.file=${RUNNER_TEMP}/release.keystore \
-              -Pandroid.injected.signing.store.password=${ANDROID_KEYSTORE_PASSWORD} \
-              -Pandroid.injected.signing.key.alias=${ANDROID_KEY_ALIAS} \
-              -Pandroid.injected.signing.key.password=${ANDROID_KEY_PASSWORD}"
+            SIGN_ARGS=(
+              "-Pandroid.injected.signing.store.file=${RUNNER_TEMP}/release.keystore"
+              "-Pandroid.injected.signing.store.password=${ANDROID_KEYSTORE_PASSWORD}"
+              "-Pandroid.injected.signing.key.alias=${ANDROID_KEY_ALIAS}"
+              "-Pandroid.injected.signing.key.password=${ANDROID_KEY_PASSWORD}"
+            )
           fi
 
-          $GRADLE_CMD :app:compileDebugKotlin :app:assembleDebug :app:assembleRelease :app:bundleRelease --no-daemon --stacktrace $SIGN_ARGS
+          "$GRADLE_CMD" :app:compileDebugKotlin :app:assembleDebug :app:assembleRelease :app:bundleRelease --no-daemon --stacktrace "${SIGN_ARGS[@]}"
 
       - name: Upload Android APK Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: android-apk
           path: app/build/outputs/apk/**/*.apk
@@ -177,7 +210,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Android AAB Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: android-aab
           path: app/build/outputs/bundle/**/*.aab
@@ -189,11 +222,17 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Pre-build validation & Xcode info
         run: |
           xcodebuild -version
+          xcodebuild -showsdks
+          xcrun simctl list >/dev/null 2>&1 || true
+          if ! xcodebuild -showsdks | grep -q "iphoneos"; then
+            echo "iOS SDK not present; downloading iOS platform..."
+            xcodebuild -downloadPlatform iOS
+          fi
           test -f app/src/main/assets/Block_Blazer_2D_v7.html
           test -f ios/project.yml
           test -f ios/BlockBlazer/BlockBlazerApp.swift
@@ -208,6 +247,8 @@ jobs:
           fi
           cd ios
           xcodegen generate
+          cd ..
+          xcodebuild -project ios/BlockBlazer.xcodeproj -scheme BlockBlazer -showdestinations
 
       - name: Build iOS Archive (Signed if secrets provided, else Unsigned)
         env:
@@ -237,18 +278,19 @@ jobs:
               -project ios/BlockBlazer.xcodeproj \
               -scheme BlockBlazer \
               -configuration Release \
+              -sdk iphoneos \
               -destination "generic/platform=iOS" \
               -archivePath ios/build/BlockBlazer.xcarchive \
+              CODE_SIGN_STYLE=Automatic \
               DEVELOPMENT_TEAM="$APPLE_TEAM_ID"
 
-            cat > ios/build/ExportOptions.plist <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
-          </dict></plist>
-          EOF
+            printf '%s\n' \
+              '<?xml version="1.0" encoding="UTF-8"?>' \
+              '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+              '<plist version="1.0"><dict>' \
+              '  <key>method</key><string>app-store-connect</string>' \
+              "  <key>teamID</key><string>${APPLE_TEAM_ID}</string>" \
+              '</dict></plist>' > ios/build/ExportOptions.plist
 
             xcodebuild -exportArchive \
               -archivePath ios/build/BlockBlazer.xcarchive \
@@ -260,11 +302,15 @@ jobs:
               -project ios/BlockBlazer.xcodeproj \
               -scheme BlockBlazer \
               -configuration Release \
+              -sdk iphoneos \
               -destination "generic/platform=iOS" \
               -archivePath ios/build/BlockBlazer.xcarchive \
+              CODE_SIGN_STYLE=Manual \
+              DEVELOPMENT_TEAM="" \
               CODE_SIGN_IDENTITY="" \
               CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGNING_ALLOWED=NO
+              CODE_SIGNING_ALLOWED=NO \
+              ONLY_ACTIVE_ARCH=NO
 
             mkdir -p ios/build/ipa/Payload
             cp -R ios/build/BlockBlazer.xcarchive/Products/Applications/*.app ios/build/ipa/Payload/
@@ -273,7 +319,7 @@ jobs:
           fi
 
       - name: Upload iOS xcarchive Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ios-xcarchive
           path: ios/build/BlockBlazer.xcarchive
@@ -281,7 +327,7 @@ jobs:
           retention-days: 14
 
       - name: Upload iOS IPA Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ios-ipa
           path: ios/build/ipa/*.ipa
@@ -293,10 +339,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: '22'
 
@@ -319,12 +365,12 @@ jobs:
           }
 
       - name: Setup .NET 8 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '8.0.x'
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('windows/BlockBlazer.Win/BlockBlazer.csproj') }}
@@ -353,7 +399,7 @@ jobs:
           & $iscc windows/installer.iss
 
       - name: Upload Windows Portable Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows-portable
           path: windows/BlockBlazer-portable-win-x64.zip
@@ -361,7 +407,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Windows Installer Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows-installer
           path: windows/out/*.exe

@@ -9,7 +9,8 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     ENABLE_BITCODE: NO
-    ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+    SDKROOT: iphoneos
+    SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
 targets:
   BlockBlazer:
     type: application
@@ -26,3 +27,13 @@ targets:
         PRODUCT_NAME: "Block Blazer"
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: ""
+schemes:
+  BlockBlazer:
+    build:
+      targets:
+        BlockBlazer: all
+    archive:
+      config: Release
+      revealArchiveInOrganizer: false
