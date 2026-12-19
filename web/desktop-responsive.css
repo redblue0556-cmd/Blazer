@@ -52,8 +52,11 @@
     font-size: 15.5px;
     padding: 20px;
   }
-  .tg {
+  .tg,
+  .th-sec {
     width: min(90vw, 480px);
+  }
+  .tg {
     gap: 12px;
   }
   #chb {
